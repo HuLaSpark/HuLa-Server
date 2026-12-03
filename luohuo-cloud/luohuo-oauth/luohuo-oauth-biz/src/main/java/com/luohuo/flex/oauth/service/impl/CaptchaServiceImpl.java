@@ -124,7 +124,7 @@ public class CaptchaServiceImpl implements CaptchaService {
         // cacheKey.setExpire(Duration.ofMinutes(15));  // 可以修改有效期
         cachePlusOps.set(cacheKey, code);
 
-        log.info("短信验证码 cacheKey={}, code={}", cacheKey, code);
+        log.info("短信验证码已发送, templateCode={}", templateCode);
 
         // 在「运营平台」-「消息模板」配置一个「模板标识」为 templateCode， 且「模板内容」中需要有 code 占位符
         // 也可以考虑给模板增加一个过期时间等参数
@@ -155,7 +155,7 @@ public class CaptchaServiceImpl implements CaptchaService {
 
 		String code = RandomUtil.randomNumbers(6);
         cachePlusOps.set(cacheKey, code);
-        log.info("邮件验证码 cacheKey={}, code={}", cacheKey, code);
+        log.info("邮件验证码已发送, templateCode={}", bindEmailReq.getTemplateCode());
 
         // 在「运营平台」-「消息模板」配置一个「模板标识」为 templateCode， 且「模板内容」中需要有 code 占位符
 		int expireTime = CAPTCHA_EXPIRE_SECONDS;
