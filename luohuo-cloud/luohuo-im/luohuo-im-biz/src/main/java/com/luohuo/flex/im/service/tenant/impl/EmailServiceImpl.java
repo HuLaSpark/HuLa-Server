@@ -78,7 +78,6 @@ public class EmailServiceImpl implements EmailService {
 			String htmlContent = StrUtil.format(htmlTemplate, systemName, systemName, systemName, emailCode, expireTime / 60,fromEmail, systemName, time);
 			helper.setText(htmlContent, true);
 
-			log.info("验证码: {}", emailCode);
 			mailSender.send(message);
 			cachePlusOps.hSet(CaptchaCacheKeyBuilder.hashBuild("emailCode", req.getUuid(), expireTime), emailCode);
 		} catch (MessagingException e) {
