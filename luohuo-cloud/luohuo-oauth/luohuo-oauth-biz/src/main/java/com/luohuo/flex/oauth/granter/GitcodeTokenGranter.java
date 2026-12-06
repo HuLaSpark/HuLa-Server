@@ -135,10 +135,14 @@ public class GitcodeTokenGranter extends AbstractTokenGranter {
 			userRegisterVo.setUserType(UserTypeEnum.NORMAL.getValue());
 			userRegisterVo.setGitcodeId(gitcodeOpenId);
 
-			if (!imUserApi.register(userRegisterVo).getData()) {
-				log.error("IM 用户注册失败，GitCode OpenID: {}", gitcodeOpenId);
+			R<Boolean> registerResp = imUserApi.register(userRegisterVo);
+			if (registerResp == null || registerResp.getCode() != R.SUCCESS_CODE || !Boolean.TRUE.equals(registerResp.getData())) {
+				log.error("IM 用户注册失败，GitCode OpenID: {}, resp: {}", gitcodeOpenId, registerResp);
 				defUserService.getSuperManager().removeById(defUser.getId());
-				throw new BizException("IM 用户注册失败，可能是邮箱已被绑定");
+				String errMsg = (registerResp != null && registerResp.getCode() != R.SUCCESS_CODE && StrUtil.isNotBlank(registerResp.getMsg()))
+						? registerResp.getMsg()
+						: "IM 用户注册失败，可能是邮箱已被绑定";
+				throw new BizException(errMsg);
 			}
 			log.info("IM 用户注册成功: userId={}", defUser.getId());
 		} else {

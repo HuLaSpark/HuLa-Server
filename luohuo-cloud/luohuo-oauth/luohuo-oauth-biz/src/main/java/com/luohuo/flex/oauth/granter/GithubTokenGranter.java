@@ -92,6 +92,31 @@ public class GithubTokenGranter extends AbstractTokenGranter {
 		);
 
 		if (defUser == null) {
+			// 先按邮箱查找已有账号并绑定 GitHub OpenId，避免直接走 registerByEmail 触发邮箱查重
+			DefUser byEmail = defUserService.getUserByEmail(2, email);
+			if (byEmail != null) {
+				DefUser update = new DefUser();
+				update.setId(byEmail.getId());
+				update.setGithubOpenId(id);
+				if (StrUtil.isNotBlank(avatar) && !StrUtil.equals(avatar, byEmail.getAvatar())) {
+					update.setAvatar(avatar);
+				}
+				String targetNick = StrUtil.isBlank(name) ? byEmail.getNickName() : name;
+				if (StrUtil.isNotBlank(targetNick) && !StrUtil.equals(targetNick, byEmail.getNickName())) {
+					update.setNickName(targetNick);
+				}
+				if (StrUtil.isNotBlank(bio) && !StrUtil.equals(bio, byEmail.getWorkDescribe())) {
+					update.setWorkDescribe(bio);
+				}
+				defUserService.getSuperManager().updateById(update);
+				DefUser existed = defUserService.getSuperManager().getById(byEmail.getId());
+				UserRegisterVo bindVo = new UserRegisterVo();
+				bindVo.setEmail(existed.getEmail());
+				bindVo.setGithubId(id);
+				imUserApi.bindOAuth(bindVo);
+				return existed;
+			}
+
 			// 自动注册逻辑
 			String username = login;
 			if (defUserService.checkUsername(username, null)) {
@@ -154,10 +179,14 @@ public class GithubTokenGranter extends AbstractTokenGranter {
 				userRegisterVo.setUserType(UserTypeEnum.NORMAL.getValue());
 				userRegisterVo.setGithubId(id);
 
-				if (!imUserApi.register(userRegisterVo).getData()) {
-					log.error("IM 用户注册失败，GitHub Email: {}", email);
+				R<Boolean> registerResp = imUserApi.register(userRegisterVo);
+				if (registerResp == null || registerResp.getCode() != R.SUCCESS_CODE || !Boolean.TRUE.equals(registerResp.getData())) {
+					log.error("IM 用户注册失败，GitHub Email: {}, resp: {}", email, registerResp);
 					defUserService.getSuperManager().removeById(defUser.getId());
-					throw new BizException("IM 用户注册失败，可能是邮箱已被绑定");
+					String errMsg = (registerResp != null && registerResp.getCode() != R.SUCCESS_CODE && StrUtil.isNotBlank(registerResp.getMsg()))
+							? registerResp.getMsg()
+							: "IM 用户注册失败，可能是邮箱已被绑定";
+					throw new BizException(errMsg);
 				}
 				log.info("IM 用户注册成功: userId={}", defUser.getId());
 			}

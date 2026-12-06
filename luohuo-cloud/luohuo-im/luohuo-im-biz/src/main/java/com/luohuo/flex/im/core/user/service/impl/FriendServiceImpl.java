@@ -51,7 +51,6 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -98,14 +97,20 @@ public class FriendServiceImpl implements FriendService, InitializingBean {
 		list.parallelStream().map(User::getId).forEach(this::warmUpFriendCache);
 	}
 
+	private static final String USER_TOTAL_COUNT_KEY = "luohuo:user:total_count";
+
 	/**
 	 * 初始化系统注册总人数
 	 */
 	@PostConstruct
 	public void initUserCount() {
-		Long dbCount = userDao.count();
-//		cachePlusOps.set(new CacheKey("luohuo:user:total_count"), dbCount);
-		baseRedis.set("luohuo:user:total_count", dbCount);
+		try {
+			Long dbCount = userDao.count();
+			// 使用纯数字字符串存储，避免 JsonUtils 将 Long 序列化为带引号的字符串导致 INCR 报错
+			baseRedis.getStringRedisTemplate().opsForValue().set(USER_TOTAL_COUNT_KEY, String.valueOf(dbCount));
+		} catch (Exception e) {
+			log.warn("初始化系统注册总人数缓存失败", e);
+		}
 	}
 
     /**
@@ -188,8 +193,33 @@ public class FriendServiceImpl implements FriendService, InitializingBean {
 		chatService.sendMsg(MessageAdapter.buildAgreeMsg(roomFriend.getRoomId(), true), uid);
 		// 系统账号在群内发送一条欢迎消息
 		SummeryInfoDTO user = userSummaryCache.get(uid);
-		Long total = cachePlusOps.inc("luohuo:user:total_count", 0, TimeUnit.DAYS); // 查询系统总注册人员
-		chatService.sendMsg(MessageAdapter.buildAgreeMsg4Group(DefValConstants.DEF_ROOM_ID, total, user.getName()), DefValConstants.DEF_BOT_ID);
+		Long total = nextUserTotalCount();
+		String userName = user != null ? user.getName() : "";
+		chatService.sendMsg(MessageAdapter.buildAgreeMsg4Group(DefValConstants.DEF_ROOM_ID, total, userName), DefValConstants.DEF_BOT_ID);
+	}
+
+	/**
+	 * 递增并获取系统总注册人数，遇到缓存缺失或非整数脏数据时自动用数据库计数重建，避免阻断注册流程
+	 */
+	private Long nextUserTotalCount() {
+		try {
+			if (Boolean.FALSE.equals(baseRedis.getStringRedisTemplate().hasKey(USER_TOTAL_COUNT_KEY))) {
+				Long dbCount = userDao.count();
+				baseRedis.getStringRedisTemplate().opsForValue().setIfAbsent(USER_TOTAL_COUNT_KEY, String.valueOf(dbCount));
+				return dbCount;
+			}
+			Long total = baseRedis.getStringRedisTemplate().opsForValue().increment(USER_TOTAL_COUNT_KEY);
+			return total != null ? total : userDao.count();
+		} catch (Exception e) {
+			log.warn("递增系统注册总人数缓存失败，回退数据库统计并重建缓存", e);
+			Long dbCount = userDao.count();
+			try {
+				baseRedis.getStringRedisTemplate().opsForValue().set(USER_TOTAL_COUNT_KEY, String.valueOf(dbCount));
+			} catch (Exception ex) {
+				log.warn("重建系统注册总人数缓存失败", ex);
+			}
+			return dbCount;
+		}
 	}
 
     /**

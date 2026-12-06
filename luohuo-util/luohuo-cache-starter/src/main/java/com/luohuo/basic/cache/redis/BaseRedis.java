@@ -824,18 +824,23 @@ public abstract class BaseRedis {
     }
 
 	private static final String LUA_INCR_EXPIRE =
-			"local key,ttl=KEYS[1],ARGV[1] \n" +
+			"local key, ttl = KEYS[1], tonumber(ARGV[1]) \n" +
 					" \n" +
-					"if redis.call('EXISTS',key)==0 then   \n" +
-					"  redis.call('SETEX',key,ttl,1) \n" +
+					"if redis.call('EXISTS', key) == 0 then \n" +
+					"  if ttl and ttl > 0 then \n" +
+					"    redis.call('SETEX', key, ttl, 1) \n" +
+					"  else \n" +
+					"    redis.call('SET', key, 1) \n" +
+					"  end \n" +
 					"  return 1 \n" +
 					"else \n" +
-					"  return tonumber(redis.call('INCR',key)) \n" +
+					"  return tonumber(redis.call('INCR', key)) \n" +
 					"end ";
 
 	public Long inc(String key, int time, TimeUnit unit) {
 		RedisScript<Long> redisScript = new DefaultRedisScript<>(LUA_INCR_EXPIRE, Long.class);
-		return stringRedisTemplate.execute(redisScript, Collections.singletonList(key), String.valueOf(unit.toSeconds(time)));
+		long ttlSeconds = (time > 0 && unit != null) ? unit.toSeconds(time) : 0L;
+		return stringRedisTemplate.execute(redisScript, Collections.singletonList(key), String.valueOf(ttlSeconds));
 	}
 
     /**

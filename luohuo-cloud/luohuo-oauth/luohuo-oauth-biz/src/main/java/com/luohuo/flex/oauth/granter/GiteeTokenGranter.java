@@ -137,14 +137,15 @@ public class GiteeTokenGranter extends AbstractTokenGranter {
 			userRegisterVo.setGiteeId(giteeOpenId);
 
 			// 调用 IM 远程注册接口
-			if (!imUserApi.register(userRegisterVo).getData()) {
-				// 如果 IM 注册失败（例如邮箱已存在），可能需要回滚 defUser 的创建，或者抛出异常
-				// 这里简单处理：记录错误并抛出异常
-				log.error("IM 用户注册失败，Gitee OpenID: {}", giteeOpenId);
-				// 实际业务中可能需要手动删除已创建的 defUser，或者依赖事务回滚（如果配置了分布式事务）
-				// 这里我们手动删除 defUser 以保持数据一致性（如果不在同一个事务中）
+			R<Boolean> registerResp = imUserApi.register(userRegisterVo);
+			if (registerResp == null || registerResp.getCode() != R.SUCCESS_CODE || !Boolean.TRUE.equals(registerResp.getData())) {
+				// 如果 IM 注册失败（例如邮箱已存在或下游异常），清理已创建的 defUser 并透传真实错误信息
+				log.error("IM 用户注册失败，Gitee OpenID: {}, resp: {}", giteeOpenId, registerResp);
 				defUserService.getSuperManager().removeById(defUser.getId());
-				throw new BizException("IM 用户注册失败，可能是邮箱已被绑定");
+				String errMsg = (registerResp != null && registerResp.getCode() != R.SUCCESS_CODE && StrUtil.isNotBlank(registerResp.getMsg()))
+						? registerResp.getMsg()
+						: "IM 用户注册失败，可能是邮箱已被绑定";
+				throw new BizException(errMsg);
 			}
 			log.info("IM 用户注册成功: userId={}", defUser.getId());
 		}

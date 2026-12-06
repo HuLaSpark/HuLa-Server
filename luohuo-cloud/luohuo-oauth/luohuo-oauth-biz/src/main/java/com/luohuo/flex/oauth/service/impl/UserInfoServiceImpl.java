@@ -1,6 +1,8 @@
 package com.luohuo.flex.oauth.service.impl;
 
 import cn.hutool.core.bean.BeanUtil;
+import cn.hutool.core.util.StrUtil;
+import com.luohuo.basic.base.R;
 import com.luohuo.basic.exception.BizException;
 import com.luohuo.flex.base.vo.save.user.BaseEmployeeOrgRelSaveVO;
 import com.luohuo.flex.base.vo.save.user.BaseEmployeeRoleRelSaveVO;
@@ -104,9 +106,10 @@ public class UserInfoServiceImpl implements UserInfoService {
 		try {
 			defUserService.registerByEmail(defUser);
 		} catch (Exception e) {
-			if(e.getMessage().contains("Duplicate")){
+			if (e.getMessage() != null && e.getMessage().contains("Duplicate")) {
 				throw new BizException("账号已存在！");
 			}
+			throw e;
 		}
 
 		// 2. 根据注册系统构造子系统需要的user参数
@@ -121,7 +124,14 @@ public class UserInfoServiceImpl implements UserInfoService {
 				userRegisterVo.setAvatar(defUser.getAvatar());
 				userRegisterVo.setTenantId(defUser.getTenantId());
 				userRegisterVo.setUserType(UserTypeEnum.NORMAL.getValue());
-				if(!imUserApi.register(userRegisterVo).getData()){
+				R<Boolean> registerResp = imUserApi.register(userRegisterVo);
+				if (registerResp == null || registerResp.getCode() != R.SUCCESS_CODE) {
+					String errMsg = (registerResp != null && StrUtil.isNotBlank(registerResp.getMsg()))
+							? registerResp.getMsg()
+							: "IM用户注册失败";
+					throw new BizException(errMsg);
+				}
+				if (!Boolean.TRUE.equals(registerResp.getData())) {
 					throw new BizException("该邮箱已被其他账号绑定");
 				}
 				yield defUser.getEmail();
@@ -169,7 +179,8 @@ public class UserInfoServiceImpl implements UserInfoService {
 		boolean systemEmail = defUserService.checkEmail(email, null);
 
 		// 2. 判断Im邮箱是否存在
-		boolean imEmail = imUserApi.checkEmail(email).getData();
+		R<Boolean> imEmailResp = imUserApi.checkEmail(email);
+		boolean imEmail = imEmailResp != null && Boolean.TRUE.equals(imEmailResp.getData());
 		return systemEmail || imEmail;
 	}
 }
